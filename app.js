@@ -414,6 +414,7 @@ function passes(b) {
   else if (b.trial && ui.status !== 'all' && !query) return false;
   if (ui.status === 'own' && b.status === 'sold') return false;
   if (ui.status === 'sold' && b.status !== 'sold') return false;
+  if (ui.status === 'tosell' && !(b.toSell && b.status !== 'sold')) return false; // 売る予定：売ると決めたけど、まだ売っていない本
   if (ui.status === 'both' && (b.status === 'sold' || !hasEtwin(b))) return false;
   if (ui.status === 'nocover' && (b.status === 'sold' || hasCover(b))) return false;
   if (['読んだ', 'まだ', 'unset'].includes(ui.status) && (b.status === 'sold' || (b.read || 'unset') !== ui.status)) return false;
@@ -460,7 +461,7 @@ function missingVols(bs, key) {
 }
 function tileHtml(g) {
   const pk = ids => sel && ids.length && ids.every(id => sel.has(id)) ? ' picked' : '';
-  if (g.one) { const b = g.one; return `<button class="tile${b.status === 'sold' ? ' sold' : ''}${pk([b.id])}" data-book="${esc(b.id)}"><div style="position:relative">${coverHtml(b)}${FMARK[b.format] ? `<span class="fmt">${esc(FMARK[b.format])}</span>` : ''}</div><span class="tt">${esc(b.title || 'ISBN ' + b.isbn)}</span></button>`; }
+  if (g.one) { const b = g.one; return `<button class="tile${b.status === 'sold' ? ' sold' : ''}${pk([b.id])}" data-book="${esc(b.id)}"><div style="position:relative">${coverHtml(b)}${b.toSell && b.status !== 'sold' ? '<span class="tosell">売る予定</span>' : ''}${FMARK[b.format] ? `<span class="fmt">${esc(FMARK[b.format])}</span>` : ''}</div><span class="tt">${esc(b.title || 'ISBN ' + b.isbn)}</span></button>`; }
   if (g.folder != null) {
     const bs = g.books, heads = [], seen = new Set();
     bs.slice().sort((a, b) => (a.vol || 0) - (b.vol || 0)).forEach(b => { const k = seriesKey(b) || b.id; if (!seen.has(k)) { seen.add(k); heads.push(b); } });
@@ -480,15 +481,31 @@ function resultsHtml(inFolder, pick) {
     const sp = gs.flatMap(g => g.one ? [g.one] : g.books.slice().sort((a, b) => (a.vol || 0) - (b.vol || 0)));
     return `<div class="shelf"><div class="srow">${sp.map(b => { const h = hash(b.id), ht = 130 + (h >> 5) % 46; return `<div class="slot"><button class="sp" data-book="${esc(b.id)}" style="height:${ht}px;background:${tint(b.series || b.title)}${b.status === 'sold' ? ';opacity:.4' : ''}" title="${esc(b.title)}"><span style="max-height:${ht - 20}px;color:#eef1f6">${esc(b.series && b.vol ? b.series + ' ' + b.vol : (b.title || 'ISBN ' + b.isbn))}</span></button></div>`; }).join('')}</div></div>`;
   }
+  // 売った本は、売った日ごとに見出しで分ける。見出しの「この日の本を選ぶ」で、その日の分だけをまとめて選べる（「全部」だと別の日の本まで選ばれるため）
+  if (ui.status === 'sold' && inFolder == null && !pick && !query) {
+    const bs = gs.flatMap(g => g.one ? [g.one] : g.books).filter(b => b.status === 'sold'), byDay = new Map();
+    bs.forEach(b => { const d = b.soldAt || ''; if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(b); });
+    const days = [...byDay.keys()].sort((a, b) => !a ? 1 : !b ? -1 : b.localeCompare(a));
+    return days.map(d => { const list = byDay.get(d), tos = [...new Set(list.map(b => b.soldTo).filter(Boolean))], lots = [...new Set(list.map(b => b.soldLot).filter(Boolean))];
+      return `<div class="soldday"><div class="soldhead"><span><b>${d ? esc(jdate(d)) : '売った日なし'}</b>　${list.length}冊${tos.length ? '・' + esc(tos.join('・')) : ''}${lots.length ? `<br><span class="note">${esc(lots.join('・'))}</span>` : ''}</span><button class="btn" data-soldday="${esc(d)}" style="min-height:34px;flex:none;padding:0 10px;font-size:13px">この日の本を選ぶ</button></div>
+        <div class="grid">${list.sort((a, b) => String(a.title).localeCompare(String(b.title), 'ja')).map(b => tileHtml({ one: b })).join('')}</div></div>`; }).join('');
+  }
   return `<div class="grid">${gs.map(tileHtml).join('')}</div>`;
 }
+// 「この日の本を選ぶ」：選ぶモードに入って、その日に売った本だけを選ぶ（もう選んでいれば足す）
+app.addEventListener('click', e => {
+  const t = e.target.closest('[data-soldday]'); if (!t) return; e.stopPropagation();
+  const d = t.dataset.soldday, ids = [...books.values()].filter(b => b.status === 'sold' && (b.soldAt || '') === d && passes(b)).map(b => b.id);
+  if (!sel) sel = new Set(); const on = !ids.every(id => sel.has(id)); ids.forEach(id => on ? sel.add(id) : sel.delete(id)); render(); updateSelBar();
+  toast(on ? `${d ? jdate(d) : '売った日なし'}の${ids.length}冊を選びました` : '選ぶのをやめました');
+}, true);
 function renderHome() {
   const all = [...books.values()], noTitle = all.filter(b => b.isbn && !b.title).length, own = all.filter(b => b.status !== 'sold' && !b.trial), nTrial = all.filter(b => b.trial && b.status !== 'sold').length;
   const nRead = own.filter(b => b.read === '読んだ').length, nYet = own.filter(b => b.read === 'まだ').length;
   const last = lsGet('hondana.lastBackup', '');
   const needBk = own.length >= 10 && (!last || Date.now() - Date.parse(last) > 30 * 864e5);
   const genreOpts = [['all', 'すべてのジャンル'], ...GENRES.map(g => [g, g])].map(([v, l]) => `<option value="${esc(v)}" ${ui.genre === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
-  const statusOpts = [['own', '持っている'], ['読んだ', '読んだ'], ['まだ', 'まだ読んでない'], ['unset', '読んだか未設定'], ['sold', '売った'], ['nocover', '表紙なし'], ['trial', 'お試し'], ['both', '紙と電子の両方'], ['all', 'すべて']].map(([v, l]) => `<option value="${v}" ${ui.status === v ? 'selected' : ''}>${l}</option>`).join('');
+  const statusOpts = [['own', '持っている'], ['読んだ', '読んだ'], ['まだ', 'まだ読んでない'], ['unset', '読んだか未設定'], ['tosell', '売る予定'], ['sold', '売った'], ['nocover', '表紙なし'], ['trial', 'お試し'], ['both', '紙と電子の両方'], ['all', 'すべて']].map(([v, l]) => `<option value="${v}" ${ui.status === v ? 'selected' : ''}>${l}</option>`).join('');
   app.innerHTML = `<div class="top">
     <div class="hrow"><div><h1>わたしの本棚</h1><p class="stats">持っている ${own.length}冊・読んだ ${nRead}冊${nYet ? `・まだ ${nYet}冊` : ''}${nTrial ? `・お試し ${nTrial}冊` : ''}</p></div>
       <div style="display:flex;gap:8px;align-items:center">
@@ -506,6 +523,7 @@ function renderHome() {
     </div></div>
     ${needBk ? `<div class="backup"><span>${last ? '前回のバックアップから時間が経っています。' : 'まだバックアップしていません。'}</span><button class="btn" id="bkNow" style="min-height:36px;flex:none">書き出す</button></div>` : ''}
     ${noTitle ? `<div class="backup"><span>書名がまだ入っていない本が ${noTitle}冊あります。</span><button class="btn" id="rlNow" style="min-height:36px;flex:none">調べ直す</button></div>` : ''}
+    ${ui.status === 'tosell' ? `<div class="backup"><span>売る予定の本 ${all.filter(b => b.toSell && b.status !== 'sold').length}冊。売ったら、左下の「選ぶ」→「全部」→「売った」で、売った日・売った先・金額をまとめて入れられます。</span></div>` : ''}
     ${ui.status === 'trial' && nTrial ? `<div class="backup"><span>お試しの本 ${nTrial}冊。いらなくなったら、まとめて消せます。</span><button class="btn danger" id="trialDelBtn" style="min-height:36px;flex:none">まとめて削除</button></div>` : ''}
     <div id="results">${resultsHtml()}</div>`;
   if (query && $('qbar').hidden) { $('qbar').hidden = false; $('q2').value = query; } // 検索中に描き直しても、検索欄は出したまま
@@ -596,8 +614,8 @@ function renderBook(id) {
       if (next) lines.push(`${jdate(next.boughtAt) || ''}に買い戻しました`);
       return lines.length ? `<div class="info" style="margin-bottom:8px">${lines.map((l, i) => `<div class="ir"><span>${i ? '' : 'ほかの1冊'}</span><span>${l}</span></div>`).join('')}</div>` : ''; })()}
     ${infoRows([['読み終えた日', b.read === '読んだ' && b.readAt ? jdate(b.readAt) : ''], ['シリーズ', b.series ? esc(b.series) + (b.vol ? ` ${b.vol}巻` : '') : ''], ['出版社', esc(b.publisher)], ['出版日', jdate(b.pubdate)], ['形態', esc(b.format)], ['購入日', jdate(b.boughtAt)], ['定価', b.listPrice != null ? `${yen(b.listPrice)}<span class="note">（税込${yen(taxIn(b.listPrice))}）</span>` : ''], ['買った値段', b.paid != null ? yen(b.paid) : ''], ['まとまり', b.folder ? esc(b.folder) : ''], ['置き場所', esc(b.place)], ['ジャンル', esc(b.genre)], ['ISBN', esc(b.isbn)], ['バーコード', esc(b.jan || '')],
-      ['売った日', b.status === 'sold' ? jdate(b.soldAt) || '—' : ''], ['売った先', b.status === 'sold' ? esc(b.soldTo) : ''], ['金額', b.status === 'sold' && b.soldPrice ? (b.soldLot ? `${esc(b.soldLot)}<span class="note">（1冊あたり約${yen(b.soldPrice)}）</span>` : yen(b.soldPrice)) : ''], ['メモ', esc(b.memo).replace(/\n/g, '<br>')]])}
-    <div class="row" style="margin-top:20px"><button class="btn" id="bSold">${b.status === 'sold' ? '持っているに戻す' : '売った'}</button><button class="btn gold" id="bEdit">編集</button></div>
+      ['売る予定', b.toSell && b.status !== 'sold' ? 'はい' : ''], ['売った日', b.status === 'sold' ? jdate(b.soldAt) || '—' : ''], ['売った先', b.status === 'sold' ? esc(b.soldTo) : ''], ['金額', b.status === 'sold' && b.soldPrice ? (b.soldLot ? `${esc(b.soldLot)}<span class="note">（1冊あたり約${yen(b.soldPrice)}）</span>` : yen(b.soldPrice)) : ''], ['メモ', esc(b.memo).replace(/\n/g, '<br>')]])}
+    <div class="row" style="margin-top:20px">${b.status === 'sold' ? '' : `<button class="btn" id="bToSell">${b.toSell ? '売る予定から外す' : '売る予定'}</button>`}<button class="btn" id="bSold">${b.status === 'sold' ? '持っているに戻す' : '売った'}</button><button class="btn gold" id="bEdit">編集</button></div>
     <div class="row" style="margin-top:10px"><button class="btn" id="bTrial">${b.trial ? 'お試しを外す' : 'お試しにする'}</button>${b.isbn ? '<button class="btn" id="bRelook">情報を調べ直す</button>' : b.format === '紙' && b.title ? '<button class="btn" id="bFindIsbn">ISBNを探す</button>' : ''}</div>
     ${b.folder ? '<div class="row" style="margin-top:10px"><button class="btn" id="bUnfold">まとまりから外す</button></div>' : ''}
     <div class="row" style="margin-top:10px"><button class="btn danger" id="bDel">削除</button></div>
@@ -632,7 +650,8 @@ function renderBook(id) {
     catch (e) { toast('写真を保存できませんでした。もう一度お試しください'); }
   };
   if ($('unPhoto')) $('unPhoto').onclick = async () => { await dropPhoto(b.id); put({ ...b, photo: false }); toast('写真の表紙を外しました'); };
-  $('bSold').onclick = () => { if (b.status === 'sold') { put({ ...b, status: 'own', soldAt: '', soldTo: '', soldPrice: null, soldLot: '' }); toast('持っているに戻しました'); } else { const nb = { ...b, status: 'sold', soldAt: today() }; put(nb); openEdit(nb, '売った先や金額も残せます'); } };
+  if ($('bToSell')) $('bToSell').onclick = () => { const on = !b.toSell; put({ ...b, toSell: on }); toast(on ? '売る予定に入れました' : '売る予定から外しました'); };
+  $('bSold').onclick = () => { if (b.status === 'sold') { put({ ...b, status: 'own', toSell: false, soldAt: '', soldTo: '', soldPrice: null, soldLot: '' }); toast('持っているに戻しました'); } else { const nb = { ...b, status: 'sold', soldAt: today() }; put(nb); openEdit(nb, '売った先や金額も残せます'); } };
   let armed = false;
   $('bDel').onclick = async () => { if (!armed) { armed = true; $('bDel').textContent = 'もう一度押すと削除します'; return; } const keep = photos.has(b.id) ? await idb.all().then(m => m.get(b.id)).catch(() => null) : null;
     const key = seriesKey(b), back = inSeries ? '#s-' + encodeURIComponent(key) : b.folder ? '#f-' + encodeURIComponent(folderKey(b)) : '';
@@ -836,15 +855,17 @@ function finishSell(later) {
 async function onSellIsbn(isbn) {
   const at = $('sellAt').value || today(), to = $('sellTo').value.trim(), fmt = $('scanFmt').value, rd = $('scanRead').value, gn = $('scanGenre').value;
   if (to) lsSet('hondana.lastSoldTo', to);
+  // 「売る」で読んだ本は、まず「売る予定」に入れる（売ると決めた日と、お店で売った日は別のことが多いため）。売ったら「売った」にまとめて確定する
   const same = [...books.values()].filter(x => x.isbn === isbn), o = same.find(x => x.status !== 'sold' && x.format === '紙') || same.find(x => x.status !== 'sold');
   let b, before = null, said;
-  if (o) { before = { ...o }; b = { ...o, status: 'sold', soldAt: at, soldTo: to, trial: false }; if (rd && !o.read) b.read = rd; put(b); said = `「${b.title || 'ISBN ' + isbn}」を売った本にしました`; }
+  if (o && o.toSell && !sellSession.some(s2 => s2.id === o.id)) { sellSession.push({ id: o.id, before: { ...o } }); updSellSum(); scanSay(`「${o.title || 'ISBN ' + isbn}」は、もう売る予定に入っています`); return; }
+  if (o) { before = { ...o }; b = { ...o, toSell: true, trial: false }; if (rd && !o.read) b.read = rd; put(b); said = `「${b.title || 'ISBN ' + isbn}」を売る予定に入れました`; }
   else if (same.length) { scanSay(`「${same[0].title || 'ISBN ' + isbn}」は、もう売った本に入っています`, true); return; }
   else {
     scanSay(`ISBN ${isbn} を調べています…`);
     const r = await lookup(isbn); b = bookFromLookup(isbn, r, { format: fmt, read: rd, genre: gn });
-    Object.assign(b, { status: 'sold', soldAt: at, soldTo: to, boughtAt: '', paid: null, paidAuto: false, place: '' }); put(b);
-    said = r ? `「${b.title}」を売った本として登録しました` : `ISBN ${isbn} を売った本として登録しました（書名はあとで）`;
+    Object.assign(b, { toSell: true, boughtAt: '', paid: null, paidAuto: false, place: '' }); put(b);
+    said = r ? `「${b.title}」を売る予定の本として登録しました` : `ISBN ${isbn} を売る予定の本として登録しました（書名はあとで）`;
   }
   sellSession.push({ id: b.id, before }); lastAdded = { id: b.id, at: Date.now() };
   const li = document.createElement('li'); li.innerHTML = `<div class="mini">${coverHtml(b)}</div><span class="lt" style="flex:1"></span><button class="btn" style="min-height:32px;flex:none;padding:0 10px;font-size:13px">取り消す</button>`;
@@ -913,12 +934,12 @@ async function onJan(jan) {
     bt.onclick = () => { closeV('vScan'); openEdit(bookFromLookup('', null, { jan, format: '紙', place: $('scanPlace').value.trim(), read: $('scanRead').value }), 'ISBNのない本です。書名などを入れて保存してください。次からこのバーコードで見つけられます。'); }; return bt; };
   if (b && sellMode) {
     if (!own) { scanSay(`「${b.title}」は、もう売った本に入っています`, true); return; }
-    const at = $('sellAt').value || today(), to = $('sellTo').value.trim(), before = { ...own }, nb = { ...own, status: 'sold', soldAt: at, soldTo: to, trial: false }; put(nb);
+    const before = { ...own }, nb = { ...own, toSell: true, trial: false }; put(nb);
     sellSession.push({ id: nb.id, before }); lastAdded = { id: nb.id, at: Date.now() };
     li.innerHTML = `<div class="mini">${coverHtml(nb)}</div><span class="lt" style="flex:1"></span><button class="btn" style="min-height:32px;flex:none;padding:0 10px;font-size:13px">取り消す</button>`;
     li.querySelector('.lt').textContent = nb.title;
     li.querySelector('button').onclick = () => { const i = sellSession.findIndex(s2 => s2.id === nb.id); if (i < 0) return; put(sellSession.splice(i, 1)[0].before); li.remove(); updSellSum(); scanSay('取り消しました'); };
-    $('scanList').prepend(li); updSellSum(); scanSay(`「${nb.title}」を売った本にしました。次の本をどうぞ。`); return;
+    $('scanList').prepend(li); updSellSum(); scanSay(`「${nb.title}」を売る予定に入れました。次の本をどうぞ。`); return;
   }
   if (b) {
     li.innerHTML = `<div class="mini">${coverHtml(b)}</div><span style="flex:1"><span class="yes"></span><br><span class="t"></span></span>`;
@@ -945,17 +966,51 @@ async function onIsbn(isbn) {
     closeV('vScan'); openEdit(bookFromLookup(isbn, null, { format: fmt, place, read: rd, genre: gn, genreFixed: !!gn })); $('fIsbn').dispatchEvent(new Event('change')); return;
   }
   if (d) { lastAdded = { id: d.id, at: Date.now() }; scanSay(`もう持っています：${d.title || 'ISBN ' + isbn}（${d.format}${d.status === 'sold' ? '・売った' : ''}${d.place ? '・' + d.place : ''}）${d.listPrice == null ? '。下の段を読むと定価を入れます' : ''}`, true); return; }
-  scanSay(`ISBN ${isbn} を調べています…`);
-  const r = await lookup(isbn), b = bookFromLookup(isbn, r, { format: fmt, place, read: rd, genre: gn });
-  put(b); scanCount++; lastAdded = { id: b.id, at: Date.now() };
+  // 書名を調べ終わるのを待たずに、すぐISBNで登録して次の本へ。書名や表紙は裏で調べて、わかったら一覧の表示を書き換える
+  const b = bookFromLookup(isbn, null, { format: fmt, place, read: rd, genre: gn });
+  put(b); scanCount++; lastAdded = { id: b.id, at: Date.now() }; const no = scanCount;
   const li = document.createElement('li'); li.innerHTML = `<div class="mini">${coverHtml(b)}</div><span class="lt" style="flex:1"></span><button class="btn" data-fix style="min-height:32px;flex:none;padding:0 8px;font-size:13px">直す</button><button class="btn" data-undo style="min-height:32px;flex:none;padding:0 8px;font-size:13px">取り消す</button>`;
-  li.querySelector('.lt').textContent = (b.title || `ISBN ${isbn}（書名はあとで）`) + `　ISBN ${isbn}`;
+  li.querySelector('.lt').textContent = `ISBN ${isbn}（書名を調べています…）`;
   li.querySelector('[data-undo]').onclick = () => { removeBook(b.id, true); li.remove(); scanCount = Math.max(0, scanCount - 1); if (lastAdded?.id === b.id) lastAdded = null; scanSay('取り消しました。次の本をどうぞ。'); };
   li.querySelector('[data-fix]').onclick = () => { const x = books.get(b.id); if (!x) return; closeV('vScan'); openEdit(x); };
   $('scanList').prepend(li);
-  const ec = eCopiesOf(b); if (ec.length) { scanSay(`${scanCount}冊目を登録しました。この本は${eCopyNote(ec)}。`, true); return; }
-  scanSay(r ? `${scanCount}冊目を登録しました。次の本をどうぞ。` : `${scanCount}冊目を登録しました（書名が見つからなかったので、あとで編集してください）。`, !r);
+  scanSay(`${no}冊目を登録しました。次の本をどうぞ。`);
+  lookup(isbn).catch(() => null).then(r => {
+    const cur = books.get(b.id); if (!cur) return;
+    if (!r) { li.querySelector('.lt').textContent = `ISBN ${isbn}（書名はあとで。ネットにつながったら自動で調べます）`; return; }
+    // 読み取りのあいだに入れた情報（下の段の定価・ジャンル、直した書名など）は上書きしない
+    const nb = bookFromLookup(isbn, r, { format: cur.format }), up = { ...cur, relookAt: Date.now() };
+    for (const k of ['title', 'author', 'publisher', 'pubdate', 'cover']) if (!cur[k] && nb[k]) up[k] = nb[k];
+    if (!cur.series && nb.series) { up.series = nb.series; up.vol = nb.vol; }
+    if (!gn && !cur.genreSet && cur.genre === b.genre && nb.genre && nb.genre !== 'その他') up.genre = nb.genre;
+    if (cur.listPrice == null && nb.listPrice != null) { up.listPrice = nb.listPrice; if (cur.paid == null || cur.paidAuto) { up.paid = taxIn(nb.listPrice); up.paidAuto = true; } }
+    put(up);
+    li.querySelector('.mini').innerHTML = coverHtml(up); li.querySelector('.lt').textContent = `${up.title || 'ISBN ' + isbn}　ISBN ${isbn}`;
+    const ec = eCopiesOf(up); if (ec.length) { li.querySelector('.lt').textContent += `　★${eCopyNote(ec)}`; scanSay(`「${up.title}」は${eCopyNote(ec)}。`, true); }
+  });
 }
+// ネットにつながったら、書名のないISBNだけの本（ネットがないところで読んだ本など）を、裏で少しずつ調べて埋める
+// 見つからなかった本は「試した時刻」だけ覚えておき、アプリを開いたときは6時間あけて試す。ネットにつながった知らせが来たときは、すぐに全部試す
+let autoLookRun = false;
+async function autoRelook(force) {
+  if (autoLookRun || relookRun || !navigator.onLine) return;
+  const tried = lsJson0('hondana.autoLook', {}), now = Date.now();
+  const list = [...books.values()].filter(b => b.isbn && !b.title && (force || !tried[b.id] || now - tried[b.id] > 6 * 36e5)).slice(0, 200); if (!list.length) return;
+  autoLookRun = true; let got = 0; const buf = [];
+  try {
+    for (const b0 of list) {
+      if (!navigator.onLine) break; const b = books.get(b0.id); if (!b || b.title) continue;
+      const r = await lookup(b.isbn).catch(() => null);
+      if (r && r.title) { const nb = fillFromLookup(b, r); got++; buf.push(nb); delete tried[b.id]; } else tried[b.id] = Date.now(); // 見つからなくても、調べ直した印（relookAt）は付けない（電波が悪かっただけかもしれないので）
+      if (buf.length >= 10) putMany(buf.splice(0)); await sleep(300);
+    }
+    for (const id of Object.keys(tried)) if (!books.has(id)) delete tried[id];
+    lsSet('hondana.autoLook', JSON.stringify(tried));
+    if (buf.length) putMany(buf);
+  } finally { autoLookRun = false; }
+  if (got) toast(`ISBNだけだった${got}冊に、書名などを入れました`);
+}
+window.addEventListener('online', () => setTimeout(() => autoRelook(true).catch(() => {}), 2000));
 async function decodeFile(file) {
   const out = []; let bmp; try { bmp = await createImageBitmap(file); } catch (e) { return ''; }
   if ('BarcodeDetector' in window) { try { (await new BarcodeDetector({ formats: ['ean_13'] }).detect(bmp)).forEach(r => out.push(r.rawValue)); } catch (e) {} }
@@ -1001,7 +1056,7 @@ function parseCsv(t) {
 }
 const COLS = { '書名': 'title', 'タイトル': 'title', 'title': 'title', '商品名': 'title', 'name': 'title', '著者': 'author', '著者名': 'author', '作者': 'author', 'author': 'author', 'authors': 'author',
   '出版社': 'publisher', 'publisher': 'publisher', 'isbn': 'isbn', 'isbn13': 'isbn', 'asin': 'asin', 'アイテムid': 'asin', 'シリーズ': 'series', '巻': 'vol', 'ジャンル': 'genre', '形態': 'format', '置き場所': 'place', '状態': 'status', 'status': 'kstatus', 'readstatus': 'kstatus', 'readingstatus': 'kstatus', '読書': 'read', '読了日': 'readAt', '読み終えた日': 'readAt',
-  '出版日': 'pubdate', '発売日': 'pubdate', '購入日': 'boughtAt', 'acquiredtime': 'boughtAt', 'acquireddate': 'boughtAt', 'purchasedate': 'boughtAt', 'date': 'boughtAt', '売った日': 'soldAt', '売った先': 'soldTo', '金額': 'soldPrice', 'メモ': 'memo', 'お試し': 'trial', '定価': 'listPrice', '買った値段': 'paid', 'price': 'paid', 'まとまり': 'folder', '紙の版isbn': 'pisbn', 'まとめ売り': 'soldLot', 'バーコード': 'jan', 'jan': 'jan',
+  '出版日': 'pubdate', '発売日': 'pubdate', '購入日': 'boughtAt', 'acquiredtime': 'boughtAt', 'acquireddate': 'boughtAt', 'purchasedate': 'boughtAt', 'date': 'boughtAt', '売った日': 'soldAt', '売った先': 'soldTo', '金額': 'soldPrice', 'メモ': 'memo', 'お試し': 'trial', '定価': 'listPrice', '買った値段': 'paid', 'price': 'paid', 'まとまり': 'folder', '紙の版isbn': 'pisbn', 'まとめ売り': 'soldLot', 'バーコード': 'jan', 'jan': 'jan', '売る予定': 'toSell', 'tosell': 'toSell',
   '書誌名': 'title', 'レーベル名': 'label', 'レーベル': 'label', '出版社名': 'publisher', 'アーカイブかどうか': 'archive',
   '表紙url': 'cover', 'productimage': 'cover', 'image': 'cover', 'imageurl': 'cover', 'cover': 'cover', '追加日': 'addedAt' };
 const colOf = h => COLS[nfkc(h).trim().toLowerCase()] || COLS[nfkc(h).trim()] || '';
@@ -1027,7 +1082,7 @@ function recordToBook(o, fmtDefault) {
   const added = Date.parse(g('addedAt'));
   return { id: newId(), title, author: cleanAuthor(g('author')) || g('author'), publisher: g('publisher'), isbn, asin, series: g('series') || ps.series, vol: vol > 0 ? vol : ps.vol,
     genre: g('genre') && g('genre') !== 'その他' ? g('genre') : (genreFromLabel(g('label')) || genreFromText(title, g('publisher')) || (fmt !== '紙' && ps.vol && !NOT_MANGA.test(title) ? '漫画' : 'その他')), format: fmt, place: g('place'),
-    trial: /はい|true|1|yes/i.test(g('trial')) || /アーカイブ/.test(g('archive')) || (fmt !== '紙' && FREE_TITLE.test(nfkc(title))), folder: g('folder'), pisbn: normIsbn(g('pisbn')), soldLot: g('soldLot'), jan: janOf(g('jan')),
+    trial: /はい|true|1|yes/i.test(g('trial')) || /アーカイブ/.test(g('archive')) || (fmt !== '紙' && FREE_TITLE.test(nfkc(title))), folder: g('folder'), pisbn: normIsbn(g('pisbn')), soldLot: g('soldLot'), jan: janOf(g('jan')), toSell: /はい|true|1|yes/i.test(g('toSell')),
     listPrice: g('listPrice').replace(/\D/g, '') ? +g('listPrice').replace(/\D/g, '') : null, paid: g('paid').replace(/\D/g, '') !== '' ? +g('paid').replace(/\D/g, '') : null, status: /売|sold/.test(g('status')) ? 'sold' : 'own', read, readAt: read === '読んだ' ? toDate(g('readAt')) : '', pubdate: normPubdate(g('pubdate')), boughtAt: toDate(o.boughtAt) || today(),
     cover, memo: g('memo'), soldAt: toDate(g('soldAt')), soldTo: g('soldTo'), soldPrice: price ? +price : null, addedAt: isNaN(added) ? Date.now() : added };
 }
@@ -1179,9 +1234,9 @@ $('impAdd').onclick = async () => {
 
 /* ---------- 書き出し ---------- */
 async function exportCsv() {
-  const head = ['書名', '著者', '出版社', 'ISBN', 'ASIN', 'シリーズ', '巻', 'ジャンル', '形態', '置き場所', '状態', '読書', '読み終えた日', '出版日', '購入日', '売った日', '売った先', '金額', 'メモ', '表紙URL', '追加日', 'お試し', '定価', '買った値段', 'まとまり', '紙の版ISBN', 'まとめ売り', 'バーコード'];
+  const head = ['書名', '著者', '出版社', 'ISBN', 'ASIN', 'シリーズ', '巻', 'ジャンル', '形態', '置き場所', '状態', '読書', '読み終えた日', '出版日', '購入日', '売った日', '売った先', '金額', 'メモ', '表紙URL', '追加日', 'お試し', '定価', '買った値段', 'まとまり', '紙の版ISBN', 'まとめ売り', 'バーコード', '売る予定'];
   const q = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const rows = [...books.values()].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0)).map(b => [b.title, b.author, b.publisher, b.isbn, b.asin, b.series, b.vol, b.genre, b.format, b.place, b.status === 'sold' ? '売った' : '持っている', b.read, b.readAt, b.pubdate, b.boughtAt, b.soldAt, b.soldTo, b.soldPrice, b.memo, httpsUrl(b.cover), dstr(b.addedAt), b.trial ? 'はい' : '', b.listPrice ?? '', b.paid ?? '', b.folder || '', b.pisbn || '', b.soldLot || '', b.jan || ''].map(q).join(','));
+  const rows = [...books.values()].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0)).map(b => [b.title, b.author, b.publisher, b.isbn, b.asin, b.series, b.vol, b.genre, b.format, b.place, b.status === 'sold' ? '売った' : '持っている', b.read, b.readAt, b.pubdate, b.boughtAt, b.soldAt, b.soldTo, b.soldPrice, b.memo, httpsUrl(b.cover), dstr(b.addedAt), b.trial ? 'はい' : '', b.listPrice ?? '', b.paid ?? '', b.folder || '', b.pisbn || '', b.soldLot || '', b.jan || '', b.toSell && b.status !== 'sold' ? 'はい' : ''].map(q).join(','));
   await saveFile('本棚_' + today() + '.csv', new Blob(['\ufeff' + [head.join(','), ...rows].join('\r\n')], { type: 'text/csv' }), photos.size ? '書き出しました（写真の表紙は入っていません）' : '');
 }
 async function saveFile(name, blob, note) {
@@ -1348,6 +1403,7 @@ $('selBar').addEventListener('click', async e => {
   }
 
   else if (act === 'sold') openSold(list.map(b => b.id), {});
+  else if (act === 'tosell') { const own = list.filter(b => b.status !== 'sold'), on = !own.every(b => b.toSell); applySel(b => b.status === 'sold' ? {} : { toSell: on }, on ? '{n}冊を売る予定にしました' : '{n}冊を売る予定から外しました'); }
   else if (act === 'unfold') applySel(() => ({ folder: '' }), '{n}冊をまとまりから外しました');
   else if (act === 'delete') {
     if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = `もう一度押すと${list.length}冊を削除`; return; }
@@ -1362,8 +1418,8 @@ let soldIds = [], soldFromScan = false;
 function openSold(ids, o) {
   soldIds = ids; soldFromScan = !!o.fromScan; if (!ids.length) return;
   const bs = ids.map(id => books.get(id)), lp = bs.filter(b => b.listPrice != null).reduce((a, b) => a + b.listPrice, 0);
-  $('soldT').textContent = o.fromScan ? `${ids.length}冊を売りました` : `${ids.length}冊を売った本にする`;
-  $('soldInfo').textContent = (lp ? `定価の合計は ${yen(lp)} です。` : '') + (o.fromScan ? 'もう「売った」になっています。売れた金額がわかれば入れてください。' : '');
+  $('soldT').textContent = o.fromScan ? `${ids.length}冊を売る予定にしました` : `${ids.length}冊を売った本にする`;
+  $('soldInfo').textContent = (lp ? `定価の合計は ${yen(lp)} です。` : '') + (o.fromScan ? 'もう売ったなら、売った日・売った先・金額を入れて下のボタンを押してください。あとで売るなら、このまま閉じてください（「売る予定」に残ります）。' : '');
   $('sdAt').value = o.at || bs.find(b => b.soldAt)?.soldAt || today(); $('sdTo').value = o.to ?? (bs.find(b => b.soldTo)?.soldTo || lsGet('hondana.lastSoldTo', '')); $('sdTotal').value = '';
   openV('vSold');
 }
@@ -1371,10 +1427,10 @@ $('sdOk').onclick = () => {
   const at = $('sdAt').value || today(), to = $('sdTo').value.trim(), tot = nfkc($('sdTotal').value).replace(/\D/g, ''), n = soldIds.length;
   const before = soldIds.map(id => ({ ...books.get(id) })); if (to) lsSet('hondana.lastSoldTo', to);
   const total = tot ? +tot : null, per = total != null ? Math.floor(total / n) : null, rem = total != null ? total - per * n : 0;
-  putMany(before.map((b, i) => ({ ...b, status: 'sold', soldAt: at, soldTo: to, trial: false,
+  putMany(before.map((b, i) => ({ ...b, status: 'sold', toSell: false, soldAt: at, soldTo: to, trial: false,
     ...(total != null ? { soldPrice: per + (i < rem ? 1 : 0), soldLot: n > 1 ? `${n}冊まとめて${yen(total)}` : '' } : {}) })));
   closeV('vSold'); if (sel) endSelect();
-  toast(`${n}冊を売った本にしました${total != null ? `（${yen(total)}）` : ''}`, soldFromScan && total == null ? null : () => putMany(before));
+  toast(`${n}冊を売った本にしました${total != null ? `（${yen(total)}）` : ''}`, () => putMany(before));
 };
 
 /* ---------- 選ぶだけの小さなシート ---------- */
@@ -1930,6 +1986,7 @@ render();
 idb.all().then(m => { for (const [k, blob] of m) { if (books.has(k)) photos.set(k, URL.createObjectURL(blob)); } sibIx = null; if (m.has('__bg')) { bgUrl = URL.createObjectURL(m.get('__bg')); applyBg(); } if (m.size) render(); }).catch(() => {});
 setTimeout(() => purgeTrash().catch(() => {}), 3000);
 setTimeout(fillAuthors, 400);
+setTimeout(() => autoRelook().catch(() => {}), 5000);
 // 「作品名 1 1」のように巻数が2回並んだ書名（出版社の登録ミス）を、1回だけ直す
 if (lsGet('hondana.dupVolFix', '') !== '1') { lsSet('hondana.dupVolFix', '1'); setTimeout(() => {
   const up = []; for (const b of books.values()) { const t = nfkc(b.title || '').trim(), m = t.match(/(\d{1,4})\s+\1$/); if (!m) continue;
