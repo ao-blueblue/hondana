@@ -31,7 +31,12 @@ a{color:var(--gold);text-decoration:none}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .wrap{max-width:760px;margin:0 auto}
 /* 上部 */
-.top{padding:calc(20px + var(--st)) 20px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px;background:var(--bg)}
+.top{padding:calc(20px + var(--st)) 20px 6px;display:flex;flex-direction:column;gap:12px;background:var(--bg)}
+/* 絞り込みの段：スクロールしても画面の上に貼りつく（だらだら眺めている途中でも、ジャンルや検索をすぐ変えられるように） */
+#fbSentinel{height:1px}
+.filterbar{position:sticky;top:0;z-index:7;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 20px 10px}
+.filterbar.stuck{padding-top:calc(6px + var(--st));background:rgba(14,21,38,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.filterbar .fbin{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .hrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
 h1{margin:0;font:700 27px/1.1 var(--serif);letter-spacing:.08em;color:var(--gold)}
 .stats{margin:4px 0 0;font-size:13px;color:var(--mut)}
@@ -164,7 +169,7 @@ body:has(.selbar:not([hidden])) .toast{bottom:calc(150px + var(--sb))}
 #scanMode button[data-m=add][aria-pressed=true]{background:var(--gold)}#scanMode button[data-m=sell][aria-pressed=true]{background:#d46a6a}
 .chk-res{display:flex;gap:10px;align-items:center}.chk-res .yes{color:var(--gold);font-weight:700}.chk-res .no{color:var(--blue);font-weight:700}
 #bgImg{position:fixed;inset:0;z-index:-1;background:center/cover no-repeat;display:none}#bgImg::after{content:'';position:absolute;inset:0;background:var(--bg);opacity:var(--dim,.75)}
-body.hasbg{background:transparent}body.hasbg .top{background:rgba(14,21,38,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}body.hasbg #bgImg{display:block}
+body.hasbg{background:transparent}body.hasbg .top,body.hasbg .filterbar{background:rgba(14,21,38,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}body.hasbg #bgImg{display:block}
 .bgprev{height:180px;border-radius:12px;border:1px solid var(--line);background:var(--p1) center/cover no-repeat;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:12px}
 .bgprev::after{content:'';position:absolute;inset:0;background:var(--bg);opacity:var(--dim,.75)}.bgprev span{position:relative;z-index:1;color:var(--gold);font:700 18px var(--serif)}
 .scanhead{position:sticky;top:-18px;margin:-18px -20px 10px;padding:18px 20px 10px;background:var(--bg);z-index:3;border-bottom:1px solid var(--line)}.scanhead h2{margin-top:0}
@@ -282,7 +287,7 @@ textarea{resize:vertical}
     <button class="opt" id="mExport"><span><b>CSVで書き出す</b><span>表計算ソフトでも開ける形。写真の表紙は入りません</span></span></button>
     <button class="opt" id="mRestore"><span><b>バックアップから戻す</b><span>まるごとバックアップやCSVを読み込みます（登録済みの本は飛ばします）</span></span></button>
     <input type="file" id="fileIn" accept=".csv,.json,.txt,text/csv,application/json" hidden>
-    <p class="note" style="margin-bottom:4px">バージョン 3.7.6</p>
+    <p class="note" style="margin-bottom:4px">バージョン 3.7.7</p>
     <p class="note">本のデータはこのiPhoneの中だけに保存されます。書名を調べるときだけ、ISBNを openBD・Google Books・国立国会図書館に問い合わせます。</p>
   </div>
 </div>
@@ -414,6 +419,6 @@ textarea{resize:vertical}
 <datalist id="places"></datalist><datalist id="soldTos"></datalist>
 <div class="toast" id="toast" role="status"><span id="tMsg"></span><button id="tGo" hidden>見る</button><button id="tUndo" hidden>元に戻す</button></div>
 
-<script src="app.js?v=3.7.6"></script>
+<script src="app.js?v=3.7.7"></script>
 </body>
 </html>

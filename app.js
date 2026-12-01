@@ -477,7 +477,7 @@ function resultsHtml(inFolder, pick) {
       : query ? `<div class="empty"><b>見つかりませんでした</b>${normIsbn(query) ? 'このISBNの本はまだ持っていません。' : '「' + esc(query) + '」に当てはまる本はありません。'}</div>`
       : `<div class="empty"><b>この条件の本はありません</b>上の絞り込みを切り替えてみてください。</div>`;
   }
-  if (ui.view === 'shelf') {
+  if (false) { // 背表紙の棚の表示は使わないので外した（3.7.7）
     const sp = gs.flatMap(g => g.one ? [g.one] : g.books.slice().sort((a, b) => (a.vol || 0) - (b.vol || 0)));
     return `<div class="shelf"><div class="srow">${sp.map(b => { const h = hash(b.id), ht = 130 + (h >> 5) % 46; return `<div class="slot"><button class="sp" data-book="${esc(b.id)}" style="height:${ht}px;background:${tint(b.series || b.title)}${b.status === 'sold' ? ';opacity:.4' : ''}" title="${esc(b.title)}"><span style="max-height:${ht - 20}px;color:#eef1f6">${esc(b.series && b.vol ? b.series + ' ' + b.vol : (b.title || 'ISBN ' + b.isbn))}</span></button></div>`; }).join('')}</div></div>`;
   }
@@ -499,6 +499,7 @@ app.addEventListener('click', e => {
   if (!sel) sel = new Set(); const on = !ids.every(id => sel.has(id)); ids.forEach(id => on ? sel.add(id) : sel.delete(id)); render(); updateSelBar();
   toast(on ? `${d ? jdate(d) : '売った日なし'}の${ids.length}冊を選びました` : '選ぶのをやめました');
 }, true);
+let fbObs = null;
 function renderHome() {
   const all = [...books.values()], noTitle = all.filter(b => b.isbn && !b.title).length, own = all.filter(b => b.status !== 'sold' && !b.trial), nTrial = all.filter(b => b.trial && b.status !== 'sold').length;
   const nRead = own.filter(b => b.read === '読んだ').length, nYet = own.filter(b => b.read === 'まだ').length;
@@ -511,15 +512,15 @@ function renderHome() {
       <div style="display:flex;gap:8px;align-items:center">
         <svg width="40" height="40" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="none" stroke="var(--gold)" stroke-width="1.2"/><path d="M25 9L15 24h7l-3 11 11-16h-7z" fill="none" stroke="var(--blue)" stroke-width="1.5" stroke-linejoin="round"/></svg>
         <button class="icon-btn" id="menuBtn" aria-label="メニュー"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c9cfdc" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    </div>
+    <div id="fbSentinel" aria-hidden="true"></div>
+    <div class="filterbar"><div class="fbin">
       <select class="sel" id="genreSel" aria-label="ジャンル">${genreOpts}</select>
       <select class="sel" id="statusSel" aria-label="状態">${statusOpts}</select>
       <select class="sel" id="fmtSel" aria-label="ストア"><option value="all">すべてのストア</option>${FORMATS.map(f => `<option ${ui.format === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
       <select class="sel" id="sortSel" aria-label="並び順"><option value="new" ${ui.sort === 'new' ? 'selected' : ''}>追加が新しい順</option><option value="bought" ${ui.sort === 'bought' ? 'selected' : ''}>買った日が新しい順</option><option value="pub" ${ui.sort === 'pub' ? 'selected' : ''}>発売日が新しい順</option><option value="title" ${ui.sort === 'title' ? 'selected' : ''}>書名順</option></select>
       <div style="flex:1"></div>
-      <button class="icon-btn vt" id="viewBtn" aria-pressed="${ui.view === 'shelf'}" aria-label="${ui.view === 'shelf' ? '表紙の表示に切り替え' : '背表紙の棚に切り替え'}" style="height:36px;border-color:var(--blue)">${ui.view === 'shelf'
-      ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="9"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>'
-      : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="1.8" aria-hidden="true"><path d="M5 4v16M10 6v14M15 4v16M20 7v13M3 20h18"/></svg>'}</button>
+      <button class="icon-btn" id="fbSearch" aria-label="検索" style="height:36px;border-color:var(--gold)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
     </div></div>
     ${needBk ? `<div class="backup"><span>${last ? '前回のバックアップから時間が経っています。' : 'まだバックアップしていません。'}</span><button class="btn" id="bkNow" style="min-height:36px;flex:none">書き出す</button></div>` : ''}
     ${noTitle ? `<div class="backup"><span>書名がまだ入っていない本が ${noTitle}冊あります。</span><button class="btn" id="rlNow" style="min-height:36px;flex:none">調べ直す</button></div>` : ''}
@@ -531,7 +532,9 @@ function renderHome() {
   $('sortSel').onchange = e => { ui.sort = e.target.value; saveUi(); render(); };
   $('fmtSel').onchange = e => { ui.format = e.target.value; saveUi(); render(); };
   $('genreSel').onchange = e => { ui.genre = e.target.value; saveUi(); render(); };
-  $('viewBtn').onclick = () => { ui.view = ui.view === 'shelf' ? 'grid' : 'shelf'; saveUi(); render(); };
+  // 絞り込みの段は画面の上に貼りつく。貼りついているときだけ、iPhoneの時計の部分のぶん上に余白をとる
+  $('fbSearch').onclick = () => $('fsrchBtn').onclick();
+  try { fbObs?.disconnect(); fbObs = new IntersectionObserver(([en]) => document.querySelector('.filterbar')?.classList.toggle('stuck', !en.isIntersecting), { threshold: 0 }); fbObs.observe($('fbSentinel')); } catch (e) {}
   $('menuBtn').onclick = openMenu;
   if ($('bkNow')) $('bkNow').onclick = exportCsv;
   if ($('trialDelBtn')) $('trialDelBtn').onclick = openTrialDelete;
