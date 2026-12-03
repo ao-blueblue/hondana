@@ -715,8 +715,9 @@ app.addEventListener('click', e => {
 
 /* ---------- シート共通 ---------- */
 let lastFocus = null;
-function openV(id) { lastFocus = document.activeElement; $(id).classList.add('on'); document.body.style.overflow = 'hidden'; }
-function closeV(id) { if (id === 'vScan') { stopScan(); if (sellMode && sellSession.length) finishSell(true); } $(id).classList.remove('on'); if (!document.querySelector('.veil.on')) document.body.style.overflow = ''; lastFocus?.focus?.(); }
+function openV(id) { lastFocus = document.activeElement; $(id).classList.add('on'); document.body.style.overflow = 'hidden'; updFsel(); }
+// シートを開け閉めしたときにも、左下のボタン（選ぶ・虫眼鏡）を出すか隠すか決め直す（閉じたあと隠れたままにならないように）
+function closeV(id) { if (id === 'vScan') { stopScan(); if (sellMode && sellSession.length) finishSell(true); } $(id).classList.remove('on'); if (!document.querySelector('.veil.on')) document.body.style.overflow = ''; lastFocus?.focus?.(); updFsel(); }
 document.querySelectorAll('.veil').forEach(v => v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-close]')) closeV(v.id); }));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.veil.on').forEach(v => closeV(v.id)); });
 const opts = (list, s0) => list.map(x => `<option ${x === s0 ? 'selected' : ''}>${esc(x)}</option>`).join('');
@@ -1387,6 +1388,13 @@ $('selBar').addEventListener('click', async e => {
   if (act === 'trial') { const on = !list.every(b => b.trial); applySel(() => ({ trial: on }), on ? '{n}冊をお試しにしました' : '{n}冊のお試しを外しました'); }
   else if (act === 'read') openPick({ title: '読んだ？', options: [['読んだ', '読んだ'], ['まだ', 'まだ'], ['', '未設定に戻す']], onPick: v => applySel(b => ({ read: v, readAt: v === '読んだ' ? b.readAt || '' : '' }), v ? `{n}冊を「${v}」にしました` : '{n}冊を未設定に戻しました') });
   else if (act === 'genre') openPick({ title: 'ジャンル', options: GENRES.map(g => [g, g]), onPick: v => applySel(() => ({ genre: v, genreSet: true }), `{n}冊を「${v}」にしました`) });
+  else if (act === 'place') {
+    // 置き場所をまとめて変える：使ったことのある置き場所を、よく使う順に候補に出す
+    const cnt = new Map(); for (const b of books.values()) if (b.place) cnt.set(b.place, (cnt.get(b.place) || 0) + 1);
+    const names = [...cnt].sort((a, b) => b[1] - a[1]).map(([n]) => n), cur = [...new Set(list.map(b => b.place).filter(Boolean))];
+    openPick({ title: '置き場所', options: [...names.slice(0, 10).map(n => [n, n]), ...(cur.length ? [['__none__', '置き場所を空にする']] : [])], note: '選んだ本の置き場所をまとめて変えます。候補から選ぶか、打って「決定」。',
+      input: { placeholder: '例：実家、本棚の上、押し入れ', value: '' }, onPick: v => { v = String(v).trim(); if (v === '__none__') { applySel(() => ({ place: '' }), '{n}冊の置き場所を空にしました'); return; } if (!v) return; lsSet('hondana.lastPlace', v); applySel(() => ({ place: v }), `{n}冊の置き場所を「${v}」にしました`); } });
+  }
   else if (act === 'format') openPick({ title: 'ストア', options: FORMATS.map(f => [f, f]), onPick: v => applySel(() => ({ format: v }), `{n}冊を「${v}」にしました`) });
   else if (act === 'paid') openPick({ title: '買った値段（1冊あたり）', input: { placeholder: '0（無料なら0）', numeric: true }, onPick: v => { const n = parseInt(nfkc(v).replace(/\D/g, ''), 10); if (isNaN(n)) return; applySel(() => ({ paid: n, paidAuto: false }), `{n}冊を${yen(n)}にしました`); } });
   else if (act === 'fold') {

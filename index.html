@@ -287,7 +287,7 @@ textarea{resize:vertical}
     <button class="opt" id="mExport"><span><b>CSVで書き出す</b><span>表計算ソフトでも開ける形。写真の表紙は入りません</span></span></button>
     <button class="opt" id="mRestore"><span><b>バックアップから戻す</b><span>まるごとバックアップやCSVを読み込みます（登録済みの本は飛ばします）</span></span></button>
     <input type="file" id="fileIn" accept=".csv,.json,.txt,text/csv,application/json" hidden>
-    <p class="note" style="margin-bottom:4px">バージョン 3.7.7</p>
+    <p class="note" style="margin-bottom:4px">バージョン 3.7.8</p>
     <p class="note">本のデータはこのiPhoneの中だけに保存されます。書名を調べるときだけ、ISBNを openBD・Google Books・国立国会図書館に問い合わせます。</p>
   </div>
 </div>
@@ -412,13 +412,13 @@ textarea{resize:vertical}
 <div class="selbar" id="selBar" hidden>
   <div class="selhead"><span id="selCount"></span><button class="btn" data-act="all" style="min-height:36px;flex:none">全部</button><button class="btn" data-act="cancel" style="min-height:36px;flex:none">やめる</button></div>
   <div class="selacts">
-    <button class="btn" data-act="trial">お試し</button><button class="btn" data-act="read">読んだ？</button><button class="btn" data-act="genre">ジャンル</button><button class="btn" data-act="format">ストア</button><button class="btn" data-act="paid">値段</button><button class="btn" data-act="tosell">売る予定</button><button class="btn" data-act="sold">売った</button><button class="btn" data-act="series">シリーズ名</button><button class="btn" data-act="fold">まとめる</button><button class="btn" data-act="unfold">まとまりから外す</button><button class="btn danger" data-act="delete">削除</button>
+    <button class="btn" data-act="trial">お試し</button><button class="btn" data-act="read">読んだ？</button><button class="btn" data-act="genre">ジャンル</button><button class="btn" data-act="format">ストア</button><button class="btn" data-act="place">置き場所</button><button class="btn" data-act="paid">値段</button><button class="btn" data-act="tosell">売る予定</button><button class="btn" data-act="sold">売った</button><button class="btn" data-act="series">シリーズ名</button><button class="btn" data-act="fold">まとめる</button><button class="btn" data-act="unfold">まとまりから外す</button><button class="btn danger" data-act="delete">削除</button>
   </div>
 </div>
 
 <datalist id="places"></datalist><datalist id="soldTos"></datalist>
 <div class="toast" id="toast" role="status"><span id="tMsg"></span><button id="tGo" hidden>見る</button><button id="tUndo" hidden>元に戻す</button></div>
 
-<script src="app.js?v=3.7.7"></script>
+<script src="app.js?v=3.7.8"></script>
 </body>
 </html>
